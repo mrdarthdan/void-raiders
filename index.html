@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#05060d">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Void Raiders</title>
+<style>
+  html,body{margin:0;height:100%;background:#05060d;overflow:hidden;touch-action:none;overscroll-behavior:none;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  #inset{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0}
+  canvas{display:block;width:100vw;height:100vh}
+  #over{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:5;
+    padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 10px);box-sizing:border-box;
+    font-family:ui-monospace,Menlo,Consolas,"Courier New",monospace;color:#e8f4ff}
+  #over.show{display:flex}
+  #over .box{width:min(430px,100%);max-height:100%;overflow:auto;background:rgba(8,10,26,.9);border:1px solid rgba(93,255,154,.35);
+    border-radius:14px;padding:18px 20px;box-shadow:0 0 34px rgba(93,255,154,.14);text-align:center;box-sizing:border-box}
+  #over h1{margin:0 0 4px;font-size:30px;color:#ff5577;letter-spacing:2px;text-shadow:0 0 14px rgba(255,85,119,.6)}
+  #over .big{font-size:34px;font-weight:bold;margin:4px 0 0}
+  #over .best{color:#ffe14d;font-size:13px;min-height:16px}
+  #over .stats{color:#9fb0d0;font-size:12px;margin:6px 0 12px}
+  #over form{display:flex;gap:8px;margin:0 0 6px}
+  #over input{flex:1;min-width:0;font:inherit;font-size:16px;padding:9px 10px;border-radius:8px;border:1px solid #33405e;background:#0d1124;color:#fff;
+    -webkit-user-select:text;user-select:text}
+  #over input:focus{outline:none;border-color:#5dff9a}
+  #over button{font:inherit;font-weight:bold;font-size:14px;padding:9px 14px;border-radius:8px;border:1px solid #5dff9a;background:rgba(93,255,154,.12);color:#5dff9a;cursor:pointer}
+  #over button:disabled{opacity:.4;cursor:default}
+  #over .msg{color:#9fb0d0;font-size:12px;min-height:16px;margin-bottom:8px}
+  #over h2{font-size:13px;letter-spacing:2px;color:#7f8fb0;margin:6px 0 6px;font-weight:normal}
+  #over ol{list-style:none;margin:0 0 14px;padding:0;font-size:14px}
+  #over li{display:flex;gap:10px;padding:4px 8px;border-radius:6px}
+  #over li:nth-child(odd){background:rgba(255,255,255,.035)}
+  #over li.me{background:rgba(255,225,77,.16);color:#ffe14d}
+  #over li.dim{color:#7f8fb0;justify-content:center}
+  #over .rk{width:2.2em;text-align:right;color:#7f8fb0}
+  #over .nm{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #over .sc{text-align:right}
+  #over .lv{width:2.6em;text-align:right;color:#7f8fb0}
+  #over #ovAgain{width:100%;padding:12px;font-size:16px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="inset"></div>
+<div id="over"><div class="box">
+  <h1>GAME OVER</h1>
+  <div class="big" id="ovScore">0</div>
+  <div class="best" id="ovBest"></div>
+  <div class="stats" id="ovStats"></div>
+  <form id="ovForm" autocomplete="off">
+    <input id="ovName" maxlength="12" placeholder="your pilot name" enterkeyhint="send" spellcheck="false">
+    <button id="ovSubmit" type="submit">Submit</button>
+  </form>
+  <div class="msg" id="ovMsg"></div>
+  <h2 id="lbTitle">TOP PILOTS</h2>
+  <ol id="lbList"></ol>
+  <button id="ovAgain" type="button">Play again</button>
+</div></div>
+<script>
+"use strict";
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const FONT = 'ui-monospace, Menlo, Consolas, "Courier New", monospace';
+let W = 0, H = 0, stars = [];
+const TOUCH = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
+const GLOW = TOUCH ? 0.5 : 1;          // lighter glow on phones for smooth frame rate
+const PFX = TOUCH ? 0.6 : 1;           // fewer particles on phones
+let insetT = 0, insetB = 0;
+
+function makeStars() {
+  stars = [];
+  const n = Math.floor(W * H / (TOUCH ? 3200 : 2000));
+  for (let i = 0; i < n; i++) stars.push({ x: Math.random() * W, y: Math.random() * H, z: rnd(0.15, 1) });
+}
+function resize() {
+  const d = Math.min(window.devicePixelRatio || 1, TOUCH ? 1.5 : 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * d; cv.height = H * d;
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  try { const cs = getComputedStyle(document.getElementById('inset')); insetT = parseFloat(cs.paddingTop) || 0; insetB = parseFloat(cs.paddingBottom) || 0; } catch (e) {}
+  makeStars();
+}
+addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 250));
+resize();
+const dist2 = (a, b) => { const dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; };
+
+/* ---------------- Audio ---------------- */
+let ac = null, muted = false;
+function initAudio() {
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  else if (ac.state === 'suspended') ac.resume();
+}
+function sfx(f, d = 0.1, type = 'square', v = 0.06, f2 = null) {
+  if (!ac || muted) return;
+  const t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t0);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + d);
+  g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+  o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + d + 0.02);
+}
+function noise(d = 0.3, v = 0.15) {
+  if (!ac || muted) return;
+  const len = Math.floor(ac.sampleRate * d), b = ac.createBuffer(1, len, ac.sampleRate), ch = b.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  const s = ac.createBufferSource(), g = ac.createGain();
+  s.buffer = b; g.gain.value = v; s.connect(g).connect(ac.destination); s.start();
+}
+
+/* ---------------- Input ---------------- */
+const keys = {};
+addEventListener('keydown', e => {
+  const tg = e.target;
+  if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'BUTTON')) return;   // let the score form handle its own keys
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (!keys[e.code]) onPress(e.code);
+  keys[e.code] = true;
+  initAudio();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (state === 'play') state = 'paused'; });
+
+/* ---------------- Touch / pointer ---------------- */
+let touch = null;
+const bombBtn = () => ({ x: W - 58, y: H - 74 - insetB, r: 34 });
+const pauseBtn = () => ({ x: W / 2, y: 28 + insetT, r: 20 });
+const inBtn = (b, x, y) => (x - b.x) ** 2 + (y - b.y) ** 2 < (b.r + 12) ** 2;
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault(); initAudio();
+  const x = e.clientX, y = e.clientY;
+  if (state === 'title') { start(); return; }
+  if (state === 'over') return;   // use the Play again button
+  if (state === 'paused') { state = 'play'; return; }
+  if (state !== 'play') return;
+  if (TOUCH && inBtn(pauseBtn(), x, y)) { state = 'paused'; touch = null; return; }
+  if (TOUCH && inBtn(bombBtn(), x, y)) { useBomb(); return; }
+  if (!touch) { touch = { id: e.pointerId, lx: x, ly: y, dx: 0, dy: 0 }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
+}, { passive: false });
+cv.addEventListener('pointermove', e => {
+  if (!touch || e.pointerId !== touch.id) return;
+  e.preventDefault();
+  touch.dx += e.clientX - touch.lx; touch.dy += e.clientY - touch.ly;
+  touch.lx = e.clientX; touch.ly = e.clientY;
+}, { passive: false });
+const endTouch = e => { if (touch && e.pointerId === touch.id) touch = null; };
+cv.addEventListener('pointerup', endTouch);
+cv.addEventListener('pointercancel', endTouch);
+document.addEventListener('touchmove', e => { if (!(e.target.closest && e.target.closest('#over'))) e.preventDefault(); }, { passive: false });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { touch = null; if (state === 'play') state = 'paused'; } });
+
+function onPress(c) {
+  if (c === 'KeyM') muted = !muted;
+  if (state === 'title' || state === 'over') {
+    if ((c === 'Enter' || c === 'Space') && (state === 'title' || overReady)) start();
+  } else if (state === 'play') {
+    if (c === 'KeyP' || c === 'Escape') state = 'paused';
+    if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyB') useBomb();
+  } else if (state === 'paused') {
+    if (c === 'KeyP' || c === 'Escape' || c === 'Enter') state = 'play';
+  }
+}
+
+/* ---------------- Game state ---------------- */
+let state = 'title', ship, bullets, ebullets, enemies, parts, texts, pups, allies = [];
+let t, score, lives, bombs, spawnT, shake, flash, overTimer, overDelay, combo, comboT, banner, evIdx, lastThreat, newBest, kills;
+let best = 0;
+try { best = +localStorage.getItem('voidraiders_best') || 0; } catch (e) {}
+
+const DEF = {
+  drone:  { r: 14, hp: 1, spd: 70,  pts: 100, col: '#5dff9a' },
+  hunter: { r: 12, hp: 1, spd: 110, pts: 150, col: '#ff5577' },
+  gunner: { r: 16, hp: 3, spd: 90,  pts: 250, col: '#c77dff' },
+  brute:  { r: 28, hp: 10, spd: 32, pts: 500, col: '#ffaa33' },
+  mite:   { r: 7,  hp: 1, spd: 190, pts: 50,  col: '#33e1ff' },
+};
+const EVENTS = [
+  [25,  'HUNTERS INBOUND',    'they dive straight at you'],
+  [55,  'GUNSHIPS DETECTED',  'pink bolts can\'t be stopped - dodge them'],
+  [90,  'BRUTES APPROACHING', 'shoot down their orange orbs'],
+  [120, 'ARMOR ONLINE',       'your hull can take hits now - drones are armed too'],
+  [145, 'SWARMS INCOMING',    'good luck'],
+];
+const threatLevel = () => Math.floor(t / 30) + 1;
+const speedMult = () => Math.min(2.2, 1 + t / 160);
+const mult = () => Math.min(5, 1 + Math.floor(combo / 6));
+// Hull armor: one-hit kills until threat level 5, then +1 hit per level (max 8)
+const ARMOR_LEVEL = 5, MAX_HULL = 8, REGEN_DELAY = 6;
+const maxHull = () => Math.min(MAX_HULL, Math.max(1, threatLevel() - (ARMOR_LEVEL - 2)));
+
+function newShip() {
+  return { x: W / 2, y: H - 110 - insetB, vx: 0, vy: 0, bank: 0, r: 10, inv: 2.5, cool: 0, alive: true,
+           respawn: 0, rapid: 0, spread: 0, shield: false, hull: maxHull(), sinceHit: 0, regen: 0, dmgFlash: 0 };
+}
+function start() {
+  ov('over').classList.remove('show'); overReady = false;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  for (const k in keys) keys[k] = false;
+  t = 0;
+  ship = newShip();
+  bullets = []; ebullets = []; enemies = []; parts = []; texts = []; pups = []; allies = [];
+  score = 0; lives = 3; bombs = 2; spawnT = 1.0; shake = 0; flash = 0; overDelay = 2;
+  combo = 0; comboT = 0; banner = { text: 'SURVIVE', sub: 'it only gets worse', life: 2.5 };
+  evIdx = 0; lastThreat = 1; newBest = false; kills = 0;
+  state = 'play';
+  sfx(220, 0.5, 'triangle', 0.08, 660);
+}
+function gameOver() {
+  state = 'over'; overTimer = 1.2; overReady = false;
+  if (score > best) { best = score; newBest = true; try { localStorage.setItem('voidraiders_best', best); } catch (e) {} }
+}
+
+/* ---------------- Leaderboard ---------------- */
+// Worldwide board: paste your Supabase project URL and publishable (anon) key here.
+// Leave blank and the game keeps a top 10 on each device instead.
+const LEADERBOARD = { url: 'https://lkdxuwphsqyesisbdats.supabase.co', key: 'sb_publishable_czFkIVSILL-yEM-Wl_dpYg_B8G60bS0' };
+const LB_ONLINE = !!(LEADERBOARD.url && LEADERBOARD.key);
+const ov = id => document.getElementById(id);
+let overReady = false, submitted = false, topCache = null;
+let lastName = ''; try { lastName = localStorage.getItem('voidraiders_name') || ''; } catch (e) {}
+const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const cleanName = n => n.replace(/[^\w .\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+function lbHeaders(extra) {
+  const h = Object.assign({ apikey: LEADERBOARD.key, 'Content-Type': 'application/json' }, extra || {});
+  if (LEADERBOARD.key.startsWith('eyJ')) h.Authorization = 'Bearer ' + LEADERBOARD.key;  // legacy anon keys
+  return h;
+}
+const lbBase = () => LEADERBOARD.url.replace(/\/+$/, '') + '/rest/v1/scores';
+async function fetchTop(n) {
+  const r = await fetch(`${lbBase()}?select=name,score,level,seconds&order=score.desc,created_at.asc&limit=${n}`, { headers: lbHeaders() });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function submitOnline(entry) {
+  const r = await fetch(lbBase(), { method: 'POST', headers: lbHeaders({ Prefer: 'return=minimal' }), body: JSON.stringify(entry) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+}
+async function onlineRank(sc) {
+  const r = await fetch(`${lbBase()}?select=score&score=gt.${sc}`, { method: 'HEAD', headers: lbHeaders({ Prefer: 'count=exact' }) });
+  const cr = r.headers.get('content-range'), n = cr ? parseInt(cr.split('/')[1], 10) : NaN;
+  return isNaN(n) ? null : n + 1;
+}
+function localBoard() { try { return JSON.parse(localStorage.getItem('voidraiders_local') || '[]'); } catch (e) { return []; } }
+function saveLocal(entry) {
+  const b = localBoard(); b.push(entry); b.sort((a, c) => c.score - a.score);
+  try { localStorage.setItem('voidraiders_local', JSON.stringify(b.slice(0, 10))); } catch (e) {}
+}
+if (LB_ONLINE) fetchTop(10).then(r => { topCache = r; }).catch(() => {});
+
+async function renderBoard(mine) {
+  const list = ov('lbList');
+  let rows = null, title = 'TOP PILOTS · THIS DEVICE';
+  if (LB_ONLINE) {
+    list.innerHTML = '<li class="dim">loading…</li>';
+    try { rows = await fetchTop(10); topCache = rows; title = 'TOP PILOTS · WORLDWIDE'; }
+    catch (e) { rows = null; title = 'TOP PILOTS · THIS DEVICE (offline)'; }
+  }
+  if (!rows) rows = localBoard();
+  ov('lbTitle').textContent = title; list.innerHTML = '';
+  if (!rows.length) { list.innerHTML = '<li class="dim">no scores yet - be the first!</li>'; return 0; }
+  let mineRank = 0;
+  rows.forEach((r, i) => {
+    const li = document.createElement('li');
+    if (mine && !mineRank && r.name === mine.name && r.score === mine.score) { li.className = 'me'; mineRank = i + 1; }
+    for (const [cls, val] of [['rk', (i + 1) + '.'], ['nm', r.name], ['sc', Number(r.score).toLocaleString()], ['lv', 'L' + r.level]]) {
+      const sp = document.createElement('span'); sp.className = cls; sp.textContent = val; li.appendChild(sp);
+    }
+    list.appendChild(li);
+  });
+  return mineRank;
+}
+function showOverPanel() {
+  overReady = true; submitted = false;
+  ov('ovScore').textContent = score.toLocaleString();
+  ov('ovBest').textContent = newBest ? 'NEW PERSONAL BEST!' : '';
+  ov('ovStats').textContent = `survived ${fmtTime(t)} · threat level ${threatLevel()} · ${kills} kills`;
+  ov('ovMsg').textContent = score > 0 ? (LB_ONLINE ? 'enter a name to post your score' : '') : '';
+  ov('ovForm').style.display = score > 0 ? '' : 'none';
+  ov('ovName').value = lastName; ov('ovName').disabled = false; ov('ovSubmit').disabled = false;
+  ov('over').classList.add('show');
+  renderBoard(null);
+  setTimeout(() => (score > 0 && !TOUCH ? ov('ovName') : ov('ovAgain')).focus({ preventScroll: true }), 60);
+}
+ov('ovForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (submitted) return;
+  const name = cleanName(ov('ovName').value);
+  if (!name) { ov('ovMsg').textContent = 'type a name first'; return; }
+  submitted = true; lastName = name;
+  try { localStorage.setItem('voidraiders_name', name); } catch (err) {}
+  const entry = { name, score, level: threatLevel(), seconds: Math.floor(t) };
+  saveLocal(entry);
+  ov('ovName').disabled = true; ov('ovSubmit').disabled = true;
+  if (LB_ONLINE) {
+    ov('ovMsg').textContent = 'sending…';
+    try {
+      await submitOnline(entry);
+      let rank = await renderBoard(entry);
+      if (!rank) rank = await onlineRank(score).catch(() => null);
+      ov('ovMsg').textContent = rank ? `you placed #${rank} worldwide!` : 'score posted!';
+    } catch (err) {
+      ov('ovMsg').textContent = 'couldn\'t reach the online board - saved on this device';
+      renderBoard(entry);
+    }
+  } else {
+    const rank = await renderBoard(entry);
+    ov('ovMsg').textContent = rank ? `saved - #${rank} on this device` : 'saved on this device';
+  }
+  ov('ovAgain').focus({ preventScroll: true });
+});
+ov('ovAgain').addEventListener('click', () => start());
+
+/* ---------------- Spawning ---------------- */
+function spawnEnemy(type, x, y) {
+  const d = DEF[type];
+  if (x === undefined) { x = rnd(40, W - 40); y = -40; }
+  const e = { type, x, y, r: d.r, hp: d.hp, maxhp: d.hp, spd: d.spd, pts: d.pts, col: d.col,
+              vx: 0, vy: d.spd, ph: Math.random() * TAU, fire: rnd(1.0, 2.5), hit: 0, rot: 0,
+              mode: 0, timer: 0, holdY: rnd(H * 0.1, H * 0.35), dead: false };
+  enemies.push(e);
+  return e;
+}
+function pickType() {
+  const pool = [['drone', 10]];
+  if (t > 25)  pool.push(['hunter', 4 + t / 30]);
+  if (t > 55)  pool.push(['gunner', 3 + t / 45]);
+  if (t > 90)  pool.push(['brute', 1.2 + t / 90]);
+  if (t > 145) pool.push(['swarm', 1.5 + t / 70]);
+  let sum = 0; for (const p of pool) sum += p[1];
+  let r = Math.random() * sum;
+  for (const p of pool) { if ((r -= p[1]) <= 0) return p[0]; }
+  return 'drone';
+}
+function spawnByType(type) {
+  if (type === 'swarm') {
+    const cx = rnd(80, W - 80);
+    [[0, 0], [-24, -22], [24, -22], [-48, -44], [48, -44]].forEach(([dx, dy]) => spawnEnemy('mite', cx + dx, -40 + dy));
+  } else if (type === 'drone' && Math.random() < 0.35 + Math.min(0.4, t / 300)) {
+    // drones often come in rows
+    const n = 3 + Math.floor(Math.random() * 3), gap = 46, x0 = rnd(40, W - 40 - gap * (n - 1));
+    const ph = Math.random() * TAU;
+    for (let i = 0; i < n; i++) { const e = spawnEnemy('drone', x0 + i * gap, -40); e.ph = ph; }
+  } else spawnEnemy(type);
+}
+
+/* ---------------- Effects ---------------- */
+function explode(x, y, col, n, spd) {
+  n = Math.ceil(n * PFX);
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, s = Math.random() * spd;
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.4, 1.1), col, size: rnd(1, 3) });
+  }
+}
+function addText(x, y, s, col) { texts.push({ x, y, s, col, life: 1 }); }
+
+/* ---------------- Player actions ---------------- */
+function fire() {
+  // twin cannons from the wingtips, plus spread when powered up
+  const guns = [-9, 9];
+  for (const gx of guns) bullets.push({ x: ship.x + gx, y: ship.y - 8, vx: 0, vy: -760, life: 1.2 });
+  if (ship.spread > 0) {
+    for (const a of [-0.28, 0.28]) bullets.push({ x: ship.x, y: ship.y - 16, vx: Math.sin(a) * 720, vy: -Math.cos(a) * 720, life: 1.2 });
+  }
+  ship.cool = ship.rapid > 0 ? 0.07 : 0.16;
+  sfx(ship.rapid > 0 ? 1100 : 880, 0.06, 'square', 0.03, 240);
+}
+function useBomb() {
+  if (!ship.alive || bombs <= 0) return;
+  bombs--; flash = 1; shake = Math.max(shake, 16);
+  ebullets = [];
+  for (const e of enemies) {
+    if (e.dead || e.y < -20) continue;
+    e.hp -= 6; e.hit = 0.15;
+    if (e.hp <= 0) killEnemy(e);
+  }
+  explode(ship.x, ship.y, '#ffffff', 80, 600);
+  noise(1.0, 0.35); sfx(80, 0.8, 'sawtooth', 0.1, 30);
+}
+function hitShip(dmg = 1) {
+  if (!ship.alive || ship.inv > 0) return;
+  if (ship.shield) {
+    ship.shield = false; ship.inv = 1.2; shake = Math.max(shake, 8);
+    explode(ship.x, ship.y, '#4df', 24, 220); sfx(320, 0.3, 'sawtooth', 0.08, 80);
+    return;
+  }
+  ship.hull -= dmg; ship.sinceHit = 0; ship.regen = 0;
+  if (ship.hull > 0) {
+    // armor absorbed it
+    ship.inv = 1.0; ship.dmgFlash = 0.35; shake = Math.max(shake, 10); combo = 0; comboT = 0;
+    explode(ship.x, ship.y, '#ffaa33', 22, 220); explode(ship.x, ship.y, '#ffffff', 10, 160);
+    noise(0.3, 0.18); sfx(180, 0.25, 'sawtooth', 0.08, 60);
+    addText(ship.x, ship.y - 34, 'HULL ' + ship.hull + '/' + maxHull(), ship.hull === 1 ? '#ff5577' : '#ffaa33');
+    return;
+  }
+  ship.alive = false; ship.respawn = 2; lives--; combo = 0; comboT = 0;
+  explode(ship.x, ship.y, '#ffffff', 60, 360); explode(ship.x, ship.y, '#ffaa33', 40, 240);
+  noise(0.9, 0.3); shake = 22;
+}
+function respawn() {
+  ship = newShip(); ship.inv = 3;
+  ebullets = [];
+  for (const e of enemies) if (e.y > H * 0.6) { e.dead = true; explode(e.x, e.y, e.col, 12, 150); }
+  sfx(330, 0.4, 'triangle', 0.07, 990);
+}
+function killEnemy(e) {
+  if (e.dead) return;
+  e.dead = true; kills++;
+  combo++; comboT = 2.5;
+  const p = e.pts * mult();
+  score += p; addText(e.x, e.y, '+' + p, e.col);
+  explode(e.x, e.y, e.col, Math.floor(e.r * 1.4) + 8, e.r * 9);
+  if (e.type === 'brute') {
+    for (let i = 0; i < 3; i++) {
+      const c = spawnEnemy('drone', e.x + (i - 1) * 26, e.y);
+      c.vy = 60; c.vx = (i - 1) * 80;
+    }
+    noise(0.6, 0.25); shake = Math.max(shake, 14);
+  } else { noise(0.25, 0.12); shake = Math.max(shake, 4); }
+  const dropChance = e.type === 'brute' ? 0.6 : 0.055;
+  if (Math.random() < dropChance) dropPowerup(e.x, e.y);
+}
+function dropPowerup(x, y) {
+  const pool = [['rapid', 30], ['spread', 26], ['shield', 20], ['allies', 18], ['bomb', 12]];
+  if (lives < 5) pool.push(['life', 8]);
+  let sum = 0; for (const p of pool) sum += p[1];
+  let r = Math.random() * sum, kind = 'rapid';
+  for (const p of pool) { if ((r -= p[1]) <= 0) { kind = p[0]; break; } }
+  pups.push({ x, y, kind, life: 12, vx: rnd(-30, 30), vy: 70 });
+}
+const PUP = {
+  rapid:  { col: '#ffe14d', ch: 'R', name: 'RAPID FIRE' },
+  spread: { col: '#ff7de9', ch: 'S', name: 'SPREAD SHOT' },
+  shield: { col: '#4dd8ff', ch: 'O', name: 'SHIELD' },
+  bomb:   { col: '#ffffff', ch: 'B', name: '+1 BOMB' },
+  allies: { col: '#7dffb0', ch: 'A', name: 'WINGMEN!' },
+  life:   { col: '#7dff8a', ch: '+', name: 'EXTRA SHIP' },
+};
+function collect(p) {
+  if (p.kind === 'rapid') ship.rapid = 10;
+  else if (p.kind === 'spread') ship.spread = 10;
+  else if (p.kind === 'shield') ship.shield = true;
+  else if (p.kind === 'bomb') bombs = Math.min(5, bombs + 1);
+  else if (p.kind === 'allies') callAllies();
+  else if (p.kind === 'life') lives++;
+  addText(p.x, p.y, PUP[p.kind].name, PUP[p.kind].col);
+  sfx(660, 0.12, 'triangle', 0.08, 1320); setTimeout(() => sfx(990, 0.15, 'triangle', 0.07, 1760), 90);
+}
+
+/* ---------------- Allies (wingmen) ---------------- */
+const ALLY_TIME = 8;
+function callAllies() {
+  for (const side of [-1, 1]) {
+    const a = allies.find(a => a.side === side && !a.leaving);
+    if (a) { a.life = ALLY_TIME; continue; }          // refresh if already here
+    allies.push({ side, x: ship.x + side * 120, y: H + 40, life: ALLY_TIME, cool: rnd(0, 0.2), leaving: false, bank: 0 });
+  }
+  sfx(523, 0.15, 'triangle', 0.07, 784); setTimeout(() => sfx(784, 0.25, 'triangle', 0.07, 1046), 140);
+}
+function updateAllies(dt) {
+  for (const a of allies) {
+    a.life -= dt;
+    if (a.life <= 0 && !a.leaving) { a.leaving = true; addText(a.x, a.y - 20, 'GOOD LUCK!', '#7dffb0'); }
+    let tx, ty;
+    if (a.leaving) { tx = a.x + a.side * 40; ty = a.y - 600; }
+    else { tx = ship.x + a.side * 48; ty = ship.y + 14 + Math.sin(t * 3 + a.side) * 4; }
+    const px = a.x;
+    const k = Math.min(1, dt * (a.leaving ? 2 : 6));
+    a.x += (tx - a.x) * k; a.y += (ty - a.y) * k;
+    if (a.leaving) a.y -= 300 * dt;
+    a.bank += (clamp((a.x - px) / (dt * 300 || 1), -1, 1) - a.bank) * Math.min(1, dt * 8);
+    // exhaust
+    if (Math.random() < 0.6) parts.push({ x: a.x + rnd(-4, 4), y: a.y + 11, vx: rnd(-10, 10), vy: rnd(120, 200),
+      life: rnd(0.1, 0.2), col: '#7dffb0', size: rnd(1, 2) });
+    // auto-fire at the nearest enemy ahead
+    a.cool -= dt;
+    if (!a.leaving && a.cool <= 0 && a.y < H) {
+      let target = null, bd = Infinity;
+      for (const e of enemies) {
+        if (e.dead || e.y > a.y - 20 || e.y < -10) continue;
+        const d = dist2(a, e); if (d < bd) { bd = d; target = e; }
+      }
+      let ang = -Math.PI / 2;
+      if (target) ang = -Math.PI / 2 + clamp(Math.atan2(target.y - a.y, target.x - a.x) + Math.PI / 2, -0.4, 0.4);
+      bullets.push({ x: a.x, y: a.y - 14, vx: Math.cos(ang) * 720, vy: Math.sin(ang) * 720, life: 1.2, ally: true });
+      a.cool = 0.2;
+      sfx(1300, 0.04, 'square', 0.015, 400);
+    }
+    // wingmen soak up enemy bullets
+    if (!a.leaving) for (const b of ebullets) {
+      if (b.life > 0 && dist2(a, b) < 16 * 16) { b.life = 0; explode(b.x, b.y, '#7dffb0', 6, 100); }
+    }
+  }
+  allies = allies.filter(a => a.y > -60);
+}
+
+/* ---------------- Enemy AI ---------------- */
+// soft = orange orb your guns can destroy; hard = pink bolt that can only be dodged
+function eShoot(e, ang, spd, soft = true) {
+  ebullets.push({ x: e.x + Math.cos(ang) * e.r, y: e.y + Math.sin(ang) * e.r,
+                  vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 5, soft });
+}
+function updateEnemy(e, dt) {
+  const sm = speedMult(), spd = e.spd * sm;
+  e.ph += dt; e.hit = Math.max(0, e.hit - dt); e.fire -= dt;
+  const toShip = Math.atan2(ship.y - e.y, ship.x - e.x);
+  const onScreen = e.y > 0 && e.y < H * 0.8;
+  switch (e.type) {
+    case 'drone':
+      e.vy += (spd - e.vy) * Math.min(1, dt * 2);
+      e.vx = Math.cos(e.ph * 1.8) * 70;
+      if (t > 120 && e.fire <= 0 && ship.alive && onScreen) { eShoot(e, toShip, 180); e.fire = rnd(3.5, 6); sfx(300, 0.08, 'sawtooth', 0.02); }
+      break;
+    case 'hunter':
+      if (e.mode === 0) { e.vy = spd * 0.8; e.vx *= 0.95; if (e.y > H * 0.12) { e.mode = 1; e.timer = 0.9; } }
+      else if (e.mode === 1) {
+        // lock on and line up a dive
+        e.timer -= dt; e.vx *= Math.pow(0.05, dt); e.vy *= Math.pow(0.05, dt);
+        if (e.timer <= 0) { e.mode = 2; const a = ship.alive ? toShip : Math.PI / 2; e.vx = Math.cos(a) * spd * 3; e.vy = Math.sin(a) * spd * 3; sfx(700, 0.25, 'sawtooth', 0.03, 200); }
+      }
+      break;
+    case 'mite':
+      e.vy = spd;
+      if (ship.alive) e.vx += (clamp(ship.x - e.x, -1, 1) * 160 - e.vx) * Math.min(1, dt * 1.5);
+      break;
+    case 'gunner':
+      if (e.mode === 0) { e.vy = spd * 1.2; e.vx = 0; if (e.y >= e.holdY) { e.mode = 1; e.timer = rnd(5, 8); } }
+      else if (e.mode === 1) {
+        e.vy *= 0.9; e.vx = Math.sin(e.ph * 1.2) * spd * 1.4;
+        e.timer -= dt;
+        if (e.fire <= 0 && ship.alive) {
+          eShoot(e, toShip + rnd(-0.06, 0.06), 230 * Math.min(1.6, 1 + t / 300), false);
+          if (t > 150) { eShoot(e, toShip - 0.25, 220, false); eShoot(e, toShip + 0.25, 220, false); }
+          e.fire = Math.max(0.7, 2.4 - t / 90) * rnd(0.8, 1.2);
+          sfx(520, 0.1, 'sawtooth', 0.03, 200);
+        }
+        if (e.timer <= 0) e.mode = 2;
+      } else { e.vy += 200 * dt; e.vx *= 0.97; }
+      break;
+    case 'brute':
+      e.vy = spd;
+      if (ship.alive) e.vx += (clamp(ship.x - e.x, -1, 1) * 40 - e.vx) * Math.min(1, dt);
+      e.rot += dt * 0.6;
+      if (e.fire <= 0 && ship.alive && onScreen) {
+        const n = 12;
+        for (let i = 0; i < n; i++) eShoot(e, e.rot + i * TAU / n, 150, i % 4 !== 0);
+        e.fire = Math.max(2.2, 4.5 - t / 120);
+        sfx(140, 0.3, 'sawtooth', 0.05, 60);
+      }
+      break;
+  }
+  e.x += e.vx * dt; e.y += e.vy * dt;
+  if (e.type !== 'hunter' || e.mode !== 2) e.x = clamp(e.x, e.r, W - e.r);
+  if (e.y > H + 60 || e.y < -200 || e.x < -100 || e.x > W + 100) e.dead = true;
+}
+
+/* ---------------- Update ---------------- */
+function updateParticles(dt) {
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= Math.pow(0.15, dt); p.vy *= Math.pow(0.15, dt); p.y += 60 * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+  for (const x of texts) { x.y -= 30 * dt; x.life -= dt; }
+  texts = texts.filter(x => x.life > 0);
+  if (banner) { banner.life -= dt; if (banner.life <= 0) banner = null; }
+  shake = Math.max(0, shake - dt * 45);
+  flash = Math.max(0, flash - dt * 2.5);
+}
+function update(dt) {
+  t += dt;
+
+  while (evIdx < EVENTS.length && t >= EVENTS[evIdx][0]) {
+    banner = { text: EVENTS[evIdx][1], sub: EVENTS[evIdx][2], life: 3 };
+    evIdx++; sfx(440, 0.5, 'triangle', 0.08, 880);
+  }
+  const tl = threatLevel();
+  if (tl > lastThreat) {
+    lastThreat = tl;
+    const mh = maxHull(), up = tl >= ARMOR_LEVEL;
+    if (up && ship.alive) { ship.hull = Math.min(mh, ship.hull + 1); addText(ship.x, ship.y - 34, 'ARMOR +1', '#4dd8ff'); }
+    if (!banner || banner.life < 1) banner = { text: 'THREAT LEVEL ' + tl, sub: up ? 'hull upgraded: ' + mh + ' hits' : '', life: 2.4 };
+  }
+
+  // ship
+  if (ship.alive) {
+    const minY = 40 + insetT, maxY = H - 30 - insetB;
+    if (touch) {
+      // relative drag: the ship moves with your finger (a bit faster), so your thumb never covers it
+      const S = 1.4, nx = clamp(ship.x + touch.dx * S, 20, W - 20), ny = clamp(ship.y + touch.dy * S, minY, maxY);
+      ship.vx = (nx - ship.x) / dt; ship.vy = (ny - ship.y) / dt; ship.x = nx; ship.y = ny;
+      touch.dx = touch.dy = 0;
+      ship.bank += (clamp(ship.vx / 400, -1, 1) - ship.bank) * Math.min(1, dt * 8);
+    } else {
+      const ix = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
+      const iy = (keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0);
+      const len = Math.hypot(ix, iy) || 1, SPD = 400, k = Math.min(1, dt * 12);
+      ship.vx += (ix / len * SPD - ship.vx) * k;
+      ship.vy += (iy / len * SPD - ship.vy) * k;
+      ship.x = clamp(ship.x + ship.vx * dt, 20, W - 20);
+      ship.y = clamp(ship.y + ship.vy * dt, minY, maxY);
+      ship.bank += (ix - ship.bank) * Math.min(1, dt * 8);
+    }
+    // engine exhaust
+    for (const ex of [-6, 6]) {
+      if (Math.random() < 0.7) parts.push({ x: ship.x + ex + rnd(-1, 1), y: ship.y + 15, vx: rnd(-15, 15), vy: rnd(140, 240),
+        life: rnd(0.1, 0.25), col: Math.random() < 0.5 ? '#ffaa33' : '#ff5533', size: rnd(1, 2.5) });
+    }
+    ship.cool -= dt; ship.inv = Math.max(0, ship.inv - dt); ship.dmgFlash = Math.max(0, ship.dmgFlash - dt);
+    const mh = maxHull();
+    ship.sinceHit += dt;
+    if (ship.hull < mh && ship.sinceHit > REGEN_DELAY) {
+      ship.regen += dt;
+      if (ship.regen >= REGEN_DELAY) { ship.regen = 0; ship.hull++; addText(ship.x, ship.y - 34, 'HULL REPAIRED', '#7dffb0'); sfx(600, 0.15, 'triangle', 0.05, 900); }
+    }
+    if (mh > 1 && ship.hull === 1 && Math.random() < 0.25) // smoking when badly damaged
+      parts.push({ x: ship.x + rnd(-8, 8), y: ship.y + rnd(-4, 10), vx: rnd(-20, 20), vy: rnd(40, 90), life: rnd(0.3, 0.6), col: Math.random() < 0.5 ? '#ff5533' : '#777788', size: rnd(1.5, 3) });
+    ship.rapid = Math.max(0, ship.rapid - dt); ship.spread = Math.max(0, ship.spread - dt);
+    if ((keys.Space || touch) && ship.cool <= 0) fire();
+  } else if (lives > 0) {
+    ship.respawn -= dt;
+    if (ship.respawn <= 0) respawn();
+  } else {
+    overDelay -= dt;
+    if (overDelay <= 0) gameOver();
+  }
+
+  // spawning: faster, more, tougher over time
+  spawnT -= dt;
+  const wf = clamp(W / 900, 0.55, 1);
+  const cap = Math.round(Math.min(45, 10 + Math.floor(t / 7)) * wf);
+  if (spawnT <= 0) {
+    spawnT = Math.max(0.25, 1.6 / (1 + t / 35)) * rnd(0.7, 1.3) / Math.sqrt(wf);
+    if (enemies.length < cap) spawnByType(pickType());
+  }
+
+  for (let i = 0; i < enemies.length; i++) updateEnemy(enemies[i], dt);
+  updateAllies(dt);
+
+  for (const b of bullets) { b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; if (b.y < -20 || b.x < -20 || b.x > W + 20) b.life = 0; }
+  for (const b of ebullets) { b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; if (b.x < -20 || b.x > W + 20 || b.y < -20 || b.y > H + 20) b.life = 0; }
+
+  // bullets vs destructible enemy orbs
+  for (const b of bullets) {
+    if (b.life <= 0) continue;
+    for (const o of ebullets) {
+      if (!o.soft || o.life <= 0) continue;
+      if (dist2(b, o) < 9 * 9) {
+        b.life = 0; o.life = 0; score += 10;
+        explode(o.x, o.y, '#ffb347', 6, 140); sfx(1700, 0.03, 'triangle', 0.025);
+        break;
+      }
+    }
+  }
+  // bullets vs enemies
+  for (const b of bullets) {
+    if (b.life <= 0) continue;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const rr = e.r + 3;
+      if (dist2(b, e) < rr * rr) {
+        b.life = 0; e.hp--; e.hit = 0.08;
+        if (e.hp <= 0) killEnemy(e); else { sfx(1400, 0.04, 'square', 0.03); explode(b.x, b.y, e.col, 4, 120); }
+        break;
+      }
+    }
+  }
+  // ship vs hazards
+  if (ship.alive) {
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const rr = (e.r + ship.r) * 0.85;
+      if (dist2(e, ship) < rr * rr && ship.inv <= 0) {
+        hitShip(e.type === 'brute' ? 2 : 1);
+        if (e.type !== 'brute') killEnemy(e);
+        if (!ship.alive) break;
+      }
+    }
+    for (const b of ebullets) {
+      if (b.life <= 0) continue;
+      const rr = ship.r + 3;
+      if (dist2(b, ship) < rr * rr && ship.inv <= 0) { b.life = 0; hitShip(); }
+    }
+    for (const p of pups) {
+      const rr = ship.r + 16;
+      if (p.life > 0 && dist2(p, ship) < rr * rr) { p.life = 0; collect(p); }
+    }
+  }
+  for (const p of pups) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if (p.x < 15 || p.x > W - 15) p.vx = -p.vx;
+    if (p.y > H + 20) p.life = 0;
+  }
+
+  bullets = bullets.filter(b => b.life > 0);
+  ebullets = ebullets.filter(b => b.life > 0);
+  enemies = enemies.filter(e => !e.dead);
+  pups = pups.filter(p => p.life > 0);
+
+  if (comboT > 0) { comboT -= dt; if (comboT <= 0) combo = 0; }
+  updateParticles(dt);
+}
+
+/* ---------------- Drawing ---------------- */
+function glow(col, blur = 12) { ctx.strokeStyle = col; ctx.shadowColor = col; ctx.shadowBlur = blur * GLOW; }
+function noGlow() { ctx.shadowBlur = 0; }
+
+// Original fighter design: needle nose, swept delta wings with forward canards, twin engines
+function drawFighter(x, y, s = 1, bank = 0, col = '#e8f4ff', accent = '#ff5577') {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s * (1 - Math.abs(bank) * 0.28), s);
+  ctx.lineWidth = 2 / s; ctx.lineJoin = 'round';
+  glow(col, 12);
+  // fuselage
+  ctx.beginPath();
+  ctx.moveTo(0, -24); ctx.lineTo(4, -12); ctx.lineTo(5, 12); ctx.lineTo(-5, 12); ctx.lineTo(-4, -12); ctx.closePath(); ctx.stroke();
+  // main swept wings
+  ctx.beginPath();
+  ctx.moveTo(4.5, -2); ctx.lineTo(21, 10); ctx.lineTo(21, 14); ctx.lineTo(5, 9);
+  ctx.moveTo(-4.5, -2); ctx.lineTo(-21, 10); ctx.lineTo(-21, 14); ctx.lineTo(-5, 9);
+  ctx.stroke();
+  // forward canards
+  ctx.beginPath();
+  ctx.moveTo(4, -12); ctx.lineTo(10, -8); ctx.lineTo(4.3, -6);
+  ctx.moveTo(-4, -12); ctx.lineTo(-10, -8); ctx.lineTo(-4.3, -6);
+  ctx.stroke();
+  // twin engine pods
+  ctx.beginPath();
+  ctx.rect(4, 6, 5, 10); ctx.rect(-9, 6, 5, 10);
+  ctx.stroke();
+  // accent stripes on wings
+  glow(accent, 8);
+  ctx.beginPath();
+  ctx.moveTo(10, 4.5); ctx.lineTo(17, 9.5);
+  ctx.moveTo(-10, 4.5); ctx.lineTo(-17, 9.5);
+  ctx.stroke();
+  // canopy
+  glow('#4dd8ff', 10);
+  ctx.beginPath(); ctx.ellipse(0, -9, 2, 4.5, 0, 0, TAU); ctx.stroke();
+  ctx.restore(); noGlow();
+}
+function drawShip() {
+  if (!ship.alive) return;
+  if (ship.inv > 0 && Math.floor(ship.inv * 12) % 2 === 0) return;
+  // engine flames
+  ctx.save(); glow('#ffaa33', 14); ctx.lineWidth = 2;
+  const fl = (ship.vy < -50 ? 16 : 9) + rnd(0, 6);
+  for (const ex of [-6.5, 6.5]) { ctx.beginPath(); ctx.moveTo(ship.x + ex - 2.5, ship.y + 16); ctx.lineTo(ship.x + ex, ship.y + 16 + fl); ctx.lineTo(ship.x + ex + 2.5, ship.y + 16); ctx.stroke(); }
+  ctx.restore(); noGlow();
+  drawFighter(ship.x, ship.y, 1, ship.bank, ship.dmgFlash > 0 ? '#ff7755' : '#e8f4ff');
+  if (ship.shield) {
+    glow('#4dd8ff', 16); ctx.lineWidth = 2; ctx.globalAlpha = 0.6 + Math.sin(performance.now() / 120) * 0.25;
+    ctx.beginPath(); ctx.arc(ship.x, ship.y - 2, 28, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1; noGlow();
+  }
+}
+function drawEnemy(e) {
+  const col = e.hit > 0 ? '#ffffff' : e.col, r = e.r;
+  ctx.save(); ctx.translate(e.x, e.y); glow(col, 12); ctx.lineWidth = 2;
+  switch (e.type) {
+    case 'drone': {
+      ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.42, 0, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, r * 0.2, r * 0.48, r * 0.45, 0, 0, Math.PI); ctx.stroke();
+      ctx.fillStyle = col;
+      for (let i = -1; i <= 1; i++) { if (Math.floor(e.ph * 6 + i) % 3 === 0) { ctx.beginPath(); ctx.arc(i * r * 0.5, -r * 0.08, 1.8, 0, TAU); ctx.fill(); } }
+      break;
+    }
+    case 'hunter': {
+      const a = e.mode === 1 && ship.alive ? Math.atan2(ship.y - e.y, ship.x - e.x) : Math.atan2(e.vy, e.vx || 0.0001);
+      ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(r * 1.2, 0); ctx.lineTo(-r, -r * 0.85); ctx.lineTo(-r * 0.35, 0); ctx.lineTo(-r, r * 0.85); ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-r * 0.35, 0); ctx.lineTo(r * 0.4, 0); ctx.stroke();
+      if (e.mode === 1) { ctx.globalAlpha = 0.5; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.moveTo(r * 1.4, 0); ctx.lineTo(r * 1.4 + 60, 0); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+      break;
+    }
+    case 'gunner': {
+      ctx.save(); ctx.rotate(e.ph * 0.8);
+      ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * TAU / 6; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.stroke();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, TAU); ctx.stroke();
+      const a = Math.atan2(ship.y - e.y, ship.x - e.x);
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22, 2.6, 0, TAU); ctx.fill();
+      break;
+    }
+    case 'brute': {
+      ctx.save(); ctx.rotate(e.rot);
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) { const a = i * TAU / 16, rr = i % 2 ? r * 0.78 : r; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.4, 0, TAU); ctx.stroke();
+      ctx.restore();
+      noGlow();
+      ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(-r, -r - 10, r * 2, 3);
+      ctx.fillStyle = e.col; ctx.fillRect(-r, -r - 10, r * 2 * Math.max(0, e.hp / e.maxhp), 3);
+      break;
+    }
+    case 'mite': {
+      ctx.rotate(e.ph * 6);
+      ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(0, r * 0.6); ctx.lineTo(-r, 0); ctx.lineTo(0, -r * 0.6); ctx.closePath(); ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore(); noGlow();
+}
+function drawPowerup(p) {
+  if (p.life < 3 && Math.floor(p.life * 8) % 2 === 0) return;
+  const d = PUP[p.kind], s = 1 + Math.sin(performance.now() / 150) * 0.12;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.scale(s, s);
+  glow(d.col, 16); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, 11, 0, TAU); ctx.stroke();
+  ctx.fillStyle = d.col; ctx.font = `bold 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(d.ch, 0, 1);
+  ctx.restore(); noGlow();
+}
+function drawStars(dt) {
+  const boost = state === 'play' ? speedMult() : 1;
+  for (const s of stars) {
+    const v = (40 + 260 * s.z * s.z) * boost;
+    s.y += v * dt;
+    if (s.y > H) { s.y -= H; s.x = Math.random() * W; }
+    ctx.globalAlpha = s.z * 0.8; ctx.fillStyle = '#cfe0ff';
+    if (s.z > 0.8) ctx.fillRect(s.x, s.y, 1.5, 2 + v * 0.02);   // streaks for the closest stars
+    else ctx.fillRect(s.x, s.y, 1, 1);
+  }
+  ctx.globalAlpha = 1;
+}
+function text(s, x, y, size, col, align = 'center', weight = 'bold') {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = col; ctx.fillText(s, x, y);
+}
+function drawHUD() {
+  ctx.save(); ctx.translate(0, insetT);
+  text(String(score).padStart(7, '0'), 20, 26, 22, '#e8f4ff', 'left');
+  text('BEST ' + String(Math.max(best, score)).padStart(7, '0'), 20, 50, 12, '#7f8fb0', 'left', 'normal');
+  for (let i = 0; i < Math.min(lives, 8); i++) drawFighter(30 + i * 24, 80, 0.5);
+  if (!TOUCH) for (let i = 0; i < bombs; i++) {
+    glow('#ffffff', 8); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(26 + i * 18, 104, 5, 0, TAU); ctx.stroke(); noGlow();
+  }
+  if (bombs && !TOUCH) text('BOMB', 30 + bombs * 18, 104, 10, '#7f8fb0', 'left', 'normal');
+
+  const tl = threatLevel(), frac = (t % 30) / 30, bw = TOUCH ? 110 : 160, bx = W - bw - 20;
+  const tcol = tl >= 6 ? '#ff5577' : tl >= 4 ? '#ffaa33' : '#5dff9a';
+  text('THREAT ' + tl, W - 20, 26, 16, tcol, 'right');
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(bx, 42, bw, 4);
+  ctx.fillStyle = tcol; ctx.fillRect(bx, 42, bw * frac, 4);
+  const mm = Math.floor(t / 60), ss = Math.floor(t % 60);
+  text(`${mm}:${String(ss).padStart(2, '0')}`, W - 20, 60, 12, '#7f8fb0', 'right', 'normal');
+  const mh = maxHull();
+  if (mh > 1) {
+    const segW = 12, gap = 4, hx = W - 20 - mh * (segW + gap) + gap, hy = 78;
+    text('HULL', hx - 8, hy + 3, 11, '#7f8fb0', 'right', 'normal');
+    const cur = ship.alive ? ship.hull : 0;
+    for (let i = 0; i < mh; i++) {
+      const on = i < cur;
+      ctx.fillStyle = on ? (cur === 1 ? '#ff5577' : cur <= mh / 2 ? '#ffaa33' : '#4dd8ff') : 'rgba(255,255,255,0.12)';
+      ctx.fillRect(hx + i * (segW + gap), hy, segW, 6);
+    }
+  }
+
+  let py = 130;
+  const bar = (label, v, max, col) => {
+    text(label, 20, py, 11, col, 'left'); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(20, py + 9, 90, 3);
+    ctx.fillStyle = col; ctx.fillRect(20, py + 9, 90 * v / max, 3); py += 26;
+  };
+  if (ship.rapid > 0) bar('RAPID', ship.rapid, 10, PUP.rapid.col);
+  if (ship.spread > 0) bar('SPREAD', ship.spread, 10, PUP.spread.col);
+  const al = allies.find(a => !a.leaving);
+  if (al) bar('WINGMEN', al.life, ALLY_TIME, PUP.allies.col);
+  if (ship.shield) text('SHIELD', 20, py, 11, PUP.shield.col, 'left');
+
+  if (mult() > 1) text('x' + mult(), W / 2, TOUCH ? 66 : 28, 22, '#ffe14d');
+  ctx.restore();
+  if (muted) text('MUTED', W - 20, H - 18 - insetB, 11, '#7f8fb0', 'right', 'normal');
+  if (TOUCH) {
+    const pb = pauseBtn();
+    ctx.strokeStyle = 'rgba(207,224,255,0.45)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(pb.x, pb.y, pb.r, 0, TAU); ctx.stroke();
+    ctx.fillStyle = 'rgba(207,224,255,0.7)'; ctx.fillRect(pb.x - 6, pb.y - 7, 4, 14); ctx.fillRect(pb.x + 2, pb.y - 7, 4, 14);
+    const bb = bombBtn(), on = bombs > 0 && ship.alive;
+    ctx.globalAlpha = on ? 1 : 0.35;
+    glow('#ffffff', 12); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(bb.x, bb.y, bb.r, 0, TAU); ctx.stroke(); noGlow();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+    text('BOMB', bb.x, bb.y - 6, 12, '#ffffff'); text('x' + bombs, bb.x, bb.y + 10, 13, '#ffe14d');
+    ctx.globalAlpha = 1;
+  }
+}
+function drawBanner() {
+  if (!banner) return;
+  ctx.globalAlpha = Math.min(1, banner.life * 1.5);
+  text(banner.text, W / 2, H * 0.3, Math.min(42, W / 14), '#ffffff');
+  if (banner.sub) text(banner.sub, W / 2, H * 0.3 + 36, 14, '#9fb0d0', 'center', 'normal');
+  ctx.globalAlpha = 1;
+}
+function drawTitle() {
+  const pulse = 0.6 + Math.sin(performance.now() / 300) * 0.4;
+  ctx.save(); ctx.shadowColor = '#5dff9a'; ctx.shadowBlur = 24;
+  text('VOID RAIDERS', W / 2, H * 0.24, Math.min(72, W / 9), '#5dff9a');
+  ctx.restore();
+  text('the aliens keep coming. how long can you last?', W / 2, H * 0.24 + 52, Math.min(14, W / 30), '#9fb0d0', 'center', 'normal');
+  drawFighter(W / 2, H * 0.43, 2.2, Math.sin(performance.now() / 700) * 0.5);
+  const lines = TOUCH
+    ? ['drag anywhere to fly', 'auto-fires while you touch', 'tap BOMB to clear the screen', 'tap II to pause']
+    : ['ARROWS / WASD   fly', 'SPACE           fire', 'SHIFT / B       bomb', 'P / ESC         pause      M  mute'];
+  lines.forEach((l, i) => text(l, W / 2, H * 0.56 + i * 24, 14, '#cfe0ff', 'center', 'normal'));
+  ctx.globalAlpha = pulse; text(TOUCH ? 'TAP TO LAUNCH' : 'PRESS ENTER TO LAUNCH', W / 2, H * 0.8, 20, '#ffffff'); ctx.globalAlpha = 1;
+  if (best) text('BEST ' + best, W / 2, H * 0.8 + 34, 13, '#7f8fb0', 'center', 'normal');
+  const top = (LB_ONLINE && topCache && topCache[0]) || localBoard()[0];
+  if (top) text(`${LB_ONLINE && topCache ? 'TOP PILOT' : 'TOP ON THIS DEVICE'}:  ${top.name}  ${Number(top.score).toLocaleString()}`,
+                W / 2, H * 0.8 + 56, 13, '#ffe14d', 'center', 'normal');
+}
+function drawOver() {
+  ctx.fillStyle = 'rgba(5,6,13,0.55)'; ctx.fillRect(0, 0, W, H);
+  if (overReady) return;
+  text('GAME OVER', W / 2, H * 0.3, Math.min(60, W / 10), '#ff5577');
+  text('SCORE ' + score, W / 2, H * 0.44, 26, '#ffffff');
+  if (newBest) text('NEW BEST!', W / 2, H * 0.44 + 34, 16, '#ffe14d');
+  const mm = Math.floor(t / 60), ss = Math.floor(t % 60);
+  text(`survived ${mm}:${String(ss).padStart(2, '0')}   ·   threat level ${threatLevel()}   ·   ${kills} kills`, W / 2, H * 0.56, Math.min(14, W / 34), '#9fb0d0', 'center', 'normal');
+  if (overTimer <= 0) {
+    ctx.globalAlpha = 0.6 + Math.sin(performance.now() / 300) * 0.4;
+    text(TOUCH ? 'TAP TO PLAY AGAIN' : 'PRESS ENTER TO PLAY AGAIN', W / 2, H * 0.7, 18, '#ffffff'); ctx.globalAlpha = 1;
+  }
+}
+
+function draw(dt) {
+  ctx.fillStyle = '#05060d'; ctx.fillRect(0, 0, W, H);
+  drawStars(dt);
+  if (state === 'title') { drawTitle(); return; }
+
+  ctx.save();
+  if (shake > 0) ctx.translate(rnd(-shake, shake) * 0.5, rnd(-shake, shake) * 0.5);
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of parts) { ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 2)); ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, p.size, p.size); }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+
+  for (const p of pups) drawPowerup(p);
+  for (const e of enemies) drawEnemy(e);
+
+  ctx.lineWidth = 2; glow('#7dffb0', 10);
+  for (const b of bullets) { ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * 0.016, b.y - b.vy * 0.016); ctx.stroke(); }
+  // hard bolts: solid pink with a hot core
+  ctx.fillStyle = '#ff4fd8'; ctx.shadowColor = '#ff4fd8'; ctx.shadowBlur = 10 * GLOW;
+  for (const b of ebullets) if (!b.soft) { ctx.beginPath(); ctx.arc(b.x, b.y, 4.4, 0, TAU); ctx.fill(); }
+  noGlow(); ctx.fillStyle = '#ffffff';
+  for (const b of ebullets) if (!b.soft) { ctx.beginPath(); ctx.arc(b.x, b.y, 1.8, 0, TAU); ctx.fill(); }
+  // soft orbs: hollow pulsing orange rings
+  const orbR = 4.2 + Math.sin(performance.now() / 90) * 0.8;
+  glow('#ffb347', 10); ctx.lineWidth = 2;
+  for (const b of ebullets) if (b.soft) { ctx.beginPath(); ctx.arc(b.x, b.y, orbR, 0, TAU); ctx.stroke(); }
+  noGlow();
+
+  for (const a of allies) {
+    if (a.leaving || a.life > 2 || Math.floor(a.life * 8) % 2) {
+      ctx.save(); glow('#7dffb0', 12); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(a.x - 2, a.y + 11); ctx.lineTo(a.x, a.y + 19 + rnd(0, 5)); ctx.lineTo(a.x + 2, a.y + 11); ctx.stroke();
+      ctx.restore(); noGlow();
+      drawFighter(a.x, a.y, 0.7, a.bank, '#bfffd8', '#4dd8ff');
+    }
+  }
+  drawShip();
+  for (const x of texts) { ctx.globalAlpha = Math.max(0, x.life); text(x.s, x.x, x.y, 12, x.col); }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash * 0.6})`; ctx.fillRect(0, 0, W, H); }
+
+  drawHUD();
+  drawBanner();
+  if (state === 'paused') {
+    ctx.fillStyle = 'rgba(5,6,13,0.6)'; ctx.fillRect(0, 0, W, H);
+    text('PAUSED', W / 2, H / 2, 40, '#ffffff'); text(TOUCH ? 'tap to resume' : 'press P to resume', W / 2, H / 2 + 36, 14, '#9fb0d0', 'center', 'normal');
+  }
+  if (state === 'over') drawOver();
+}
+
+/* ---------------- Loop ---------------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state === 'play') update(dt);
+  else if (state === 'over') { overTimer -= dt; updateParticles(dt); if (overTimer <= 0 && !overReady) showOverPanel(); }
+  draw(state === 'paused' ? 0 : dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
