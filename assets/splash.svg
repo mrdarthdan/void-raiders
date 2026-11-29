@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2732 2732" width="2732" height="2732">
+<defs>
+<filter id="b2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2"/></filter>
+<filter id="b5" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+<g id="ship" fill="none" stroke-linejoin="round" stroke-width="1.2">
+<path stroke="#e8f4ff" d="M0,-24 L4,-12 L5,12 L-5,12 L-4,-12 Z M4.5,-2 L21,10 L21,14 L5,9 M-4.5,-2 L-21,10 L-21,14 L-5,9 M4,-12 L10,-8 L4.3,-6 M-4,-12 L-10,-8 L-4.3,-6 M4,6 h5 v10 h-5 Z M-9,6 h5 v10 h-5 Z"/>
+<path stroke="#ff5577" d="M10,4.5 L17,9.5 M-10,4.5 L-17,9.5"/>
+<ellipse stroke="#4dd8ff" cx="0" cy="-9" rx="2" ry="4.5"/>
+<path stroke="#ffaa33" d="M-9,16 L-6.5,27 L-4,16 M4,16 L6.5,27 L9,16"/>
+</g>
+</defs>
+<rect width="2732" height="2732" fill="#05060d"/>
+<g transform="translate(1366,1366) scale(12)"><use xlink:href="#ship" filter="url(#b5)"/><use xlink:href="#ship" filter="url(#b2)"/><use xlink:href="#ship"/></g>
+</svg>

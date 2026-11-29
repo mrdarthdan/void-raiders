@@ -1,0 +1,21 @@
+{
+  "name": "void-raiders",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Void Raiders: a neon vertical space shooter. Web game on vPages plus an iPhone/iPad app.",
+  "type": "module",
+  "scripts": {
+    "build:www": "node scripts/build-www.mjs",
+    "assets:png": "node scripts/render-assets.mjs",
+    "ios:sync": "npm run build:www && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "sharp": "^0.33.0"
+  }
+}

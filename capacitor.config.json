@@ -1,0 +1,10 @@
+{
+  "appId": "com.crowder.voidraiders",
+  "appName": "Void Raiders",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#05060d",
+    "scrollEnabled": false
+  }
+}

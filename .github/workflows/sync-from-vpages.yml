@@ -1,0 +1,34 @@
+name: Sync game from vPages
+
+# Copies index.html from the live vPages site into the repo, so the iPhone app gets the same game.
+# Runs once when this file is pushed, and any time by hand: Actions -> "Sync game from vPages".
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sync-from-vpages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download index.html from vPages
+        run: |
+          set -euo pipefail
+          curl -fsSL https://darthdan.vpages.site/void-raiders/index.html -o index.html.new
+          grep -q "VOID RAIDERS" index.html.new || { echo "::error::That doesn't look like the game."; head -c 400 index.html.new; exit 1; }
+          mv index.html.new index.html
+          sha256sum index.html; wc -c index.html
+      - name: Commit if it changed
+        run: |
+          set -euo pipefail
+          git add index.html
+          if git diff --cached --quiet; then echo "Already up to date."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Sync index.html from vPages"
+          git push
